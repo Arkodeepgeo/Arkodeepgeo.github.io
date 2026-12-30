@@ -28,7 +28,7 @@ library(themis)
 
 ############ Import Dataset
 
-dataset <- read.csv("SPHALERITE_CHEMISTRY2025_3.csv")
+dataset <- read.csv("MAIN_DATASET.csv")
 
 dataset <- na.omit(dataset)
 
@@ -1234,16 +1234,16 @@ p_bar_rf <- ggplot(
 
 print(p_bar_rf)
 
-############ SHAP FORCE PLOT – ZAWARMALA (Random Forest)
+############ SHAP FORCE PLOT – Zawar (Random Forest)
 
 ############ Reload Original Dataset
 
-data_original <- read.csv("SPHALERITE_CHEMISTRY2025_3.csv")
+data_original <- read.csv("MAIN_DATASET.csv")
 
-############ Extract Zawarmala Deposit
+############ Extract Zawar Deposit
 
 zawar_data <- data_original %>%
-  filter(Deposit == "Zawarmala")
+  filter(Deposit == "Zawar")
 
 ############ Extract Element Columns
 
@@ -1284,9 +1284,9 @@ print(prob)
 
 pred_class <- colnames(prob)[which.max(prob)]
 
-cat("Predicted Deposit Type for Zawarmala (RF):", pred_class,"\n")
+cat("Predicted Deposit Type for Zawar (RF):", pred_class,"\n")
 
-############ SHAP FORCE PLOTS – ZAWARMALA (Random Forest)
+############ SHAP FORCE PLOTS – Zawar (Random Forest)
 
 deposit_types <- levels(y_train)
 
