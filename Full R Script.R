@@ -1,4 +1,4 @@
-############ Load Required Libraries
+############ Required Libraries
 
 library(ggplot2)
 library(tidyr)
@@ -1014,7 +1014,7 @@ ggplot(cm_melted,aes(Predicted,True,fill=Count))+
     legend.position="none"
   )
 
-############ ROC Curve – Random Forest (Multiclass)
+############ ROC Curve – Random Forest (ALL CLASSES)
 
 # Predict probabilities
 rf_prob <- predict(rf_model, X_test, type = "prob")
@@ -1106,37 +1106,81 @@ p_roc_rf <- ggplot(roc_df,
 
 print(p_roc_rf)
 
-############ SHAP Analysis – Random Forest (All Classes)
+############ SHAP ANALYSIS – RANDOM FOREST (ALL CLASSES)
+
+library(fastshap)
+library(shapviz)
 
 classes <- levels(y_train)
 
 importance_list <- list()
 
-for(i in seq_along(classes)){
+# Background dataset
+X_shap <- as.data.frame(X_train)
+
+# Check input data
+if (any(!is.finite(as.matrix(X_shap)))) {
+  stop("X_train contains NA, NaN or infinite values.")
+}
+
+############ CLASS-WISE SHAP CALCULATION
+
+for (i in seq_along(classes)) {
   
-  cat("Computing SHAP for:", classes[i], "\n")
+  class_label <- classes[i]
   
-  pred_fun <- function(object, newdata){
+  cat("Computing SHAP for:", class_label, "\n")
+  
+  # Class-specific prediction function
+  pred_fun <- function(object, newdata) {
     
-    pred <- predict(object,
-                    newdata,
-                    type = "prob")
+    pred <- predict(
+      object,
+      newdata = as.data.frame(newdata),
+      type = "prob"
+    )
     
-    pred[,i]
+    pred[, class_label]
   }
+  
+  # Calculate baseline probability
+  baseline_value <- mean(
+    pred_fun(rf_model, X_shap)
+  )
+  
+  cat("Baseline:", baseline_value, "\n")
+  
+  # Calculate SHAP values
+  set.seed(123)
   
   shap_vals <- fastshap::explain(
     object = rf_model,
-    X = as.data.frame(X_train),
+    X = X_shap,
     pred_wrapper = pred_fun,
-    nsim = 100
+    nsim = 100,
+    adjust = TRUE
   )
   
-  ############ Beeswarm Plot
+  # Check baseline
+  cat(
+    "SHAP baseline:",
+    attr(shap_vals, "baseline"),
+    "\n"
+  )
   
-  shp_rf <- shapviz(
+  # Check SHAP values
+  if (any(!is.finite(shap_vals))) {
+    stop(paste(
+      "Invalid SHAP values for:",
+      class_label
+    ))
+  }
+  
+  ############ BEESWARM PLOT
+  
+  shp_rf <- shapviz::shapviz(
     shap_vals,
-    X = as.data.frame(X_train)
+    X = X_shap
   )
   
   p_bee_rf <- sv_importance(
@@ -1146,31 +1190,46 @@ for(i in seq_along(classes)){
     size = 0.8,
     alpha = 0.4
   ) +
+    
     theme_classic(base_size = 9) +
+    
     labs(
-      title = paste0("SHAP Beeswarm – Random Forest (",classes[i],")")
+      title = paste0(
+        "SHAP Beeswarm – Random Forest (",
+        class_label,
+        ")"
+      )
     ) +
+    
     theme(
-      plot.title = element_text(hjust = 0.5, face = "bold"),
-      axis.text = element_text(color = "black")
+      plot.title = element_text(
+        hjust = 0.5,
+        face = "bold"
+      ),
+      axis.text = element_text(
+        color = "black"
+      )
     )
   
   print(p_bee_rf)
   
-  ############ Feature Importance
+  ############ FEATURE IMPORTANCE
   
   importance_list[[i]] <- data.frame(
     Feature = colnames(shap_vals),
     Mean_SHAP = colMeans(abs(shap_vals)),
-    Class = classes[i]
+    Class = class_label
   )
 }
 
-############ Combine SHAP values
+############ COMBINE SHAP VALUES
 
-importance_df <- do.call(rbind, importance_list)
+importance_df <- do.call(
+  rbind,
+  importance_list
+)
 
-############ Order features
+############ ORDER FEATURES
 
 feature_totals <- tapply(
   importance_df$Mean_SHAP,
@@ -1178,30 +1237,41 @@ feature_totals <- tapply(
   sum
 )
 
-feature_order <- names(sort(feature_totals))
+feature_order <- names(
+  sort(feature_totals)
+)
 
 importance_df$Feature <- factor(
   importance_df$Feature,
   levels = feature_order
 )
 
-############ Top 12 features
+############ TOP 12 FEATURES
 
-top_features <- tail(feature_order,12)
+top_features <- tail(
+  feature_order,
+  12
+)
 
 importance_df <- importance_df[
-  importance_df$Feature %in% top_features, ]
+  importance_df$Feature %in% top_features,
+]
 
-############ SHAP Stacked Plot
+############ SHAP STACKED PLOT
 
 p_bar_rf <- ggplot(
   importance_df,
-  aes(x = Mean_SHAP,
-      y = Feature,
-      fill = Class)
+  aes(
+    x = Mean_SHAP,
+    y = Feature,
+    fill = Class
+  )
 ) +
   
-  geom_bar(stat="identity",width = 0.65) +
+  geom_bar(
+    stat = "identity",
+    width = 0.65
+  ) +
   
   scale_fill_manual(
     values = c(
@@ -1213,7 +1283,11 @@ p_bar_rf <- ggplot(
     )
   ) +
   
-  scale_x_continuous(expand = expansion(mult = c(0,0.05))) +
+  scale_x_continuous(
+    expand = expansion(
+      mult = c(0, 0.05)
+    )
+  ) +
   
   labs(
     x = "mean(|SHAP value|)",
@@ -1224,93 +1298,187 @@ p_bar_rf <- ggplot(
   theme_bw(base_size = 8) +
   
   theme(
-    axis.text.y = element_text(size = 8,face = "bold"),
-    axis.text.x = element_text(size = 7),
+    axis.text.y = element_text(
+      size = 8,
+      face = "bold"
+    ),
+    axis.text.x = element_text(
+      size = 7
+    ),
     panel.grid.major.y = element_blank(),
-    panel.grid.major.x = element_line(linewidth = 0.2,color = "grey85"),
-    panel.border = element_rect(color = "black",fill = NA),
-    legend.position = c(0.82,0.22)
+    panel.grid.major.x = element_line(
+      linewidth = 0.2,
+      color = "grey85"
+    ),
+    panel.border = element_rect(
+      color = "black",
+      fill = NA
+    ),
+    legend.position = c(0.82, 0.22)
   )
 
 print(p_bar_rf)
 
-############ SHAP FORCE PLOT – Zawar (Random Forest)
+############ SHAP FORCE PLOTS – ZAWAR (RANDOM FOREST)
 
-############ Reload Original Dataset
+############ RELOAD ORIGINAL DATASET
 
 data_original <- read.csv("MAIN_DATASET.csv")
 
-############ Extract Zawar Deposit
+############ EXTRACT ZAWAR DEPOSIT
 
 zawar_data <- data_original %>%
   filter(Deposit == "Zawar")
 
-############ Extract Element Columns
+############ EXTRACT ELEMENT COLUMNS
+
+element_names <- c(
+  "Fe", "Mn", "Co", "Cu", "Ga", "Ge",
+  "Ag", "Cd", "In", "Sn", "Sb", "Pb"
+)
 
 X_zawar <- zawar_data %>%
-  select(Fe, Mn, Co, Cu, Ga, Ge, Ag, Cd, In, Sn, Sb, Pb)
+  select(all_of(element_names))
 
-############ Replace NA values
+############ REPLACE MISSING VALUES
 
-for(i in 1:ncol(X_zawar)){
+# Impute using raw concentration medians,
+# not the transformed X_train values.
+
+for (j in seq_along(element_names)) {
   
-  X_zawar[[i]][is.na(X_zawar[[i]])] <-
-    median(X_train[,i], na.rm = TRUE)
+  element <- element_names[j]
+  
+  raw_median <- median(
+    data_original[[element]],
+    na.rm = TRUE
+  )
+  
+  if (is.na(raw_median) || !is.finite(raw_median)) {
+    stop(paste("Cannot calculate median for", element))
+  }
+  
+  X_zawar[[element]][
+    is.na(X_zawar[[element]])
+  ] <- raw_median
 }
 
-############ Apply Same Preprocessing
+############ APPLY SAME PREPROCESSING
 
-X_zawar_clr <- clr_transform(X_zawar + 1e-6)
+X_zawar_clr <- clr_transform(
+  as.matrix(X_zawar) + 1e-6
+)
 
 X_zawar_scaled <- scale(
   X_zawar_clr,
-  center = attr(features_scaled,"scaled:center"),
-  scale  = attr(features_scaled,"scaled:scale")
+  center = attr(features_scaled, "scaled:center"),
+  scale = attr(features_scaled, "scaled:scale")
 )
 
-############ Compute Mean Composition
+############ COMPUTE MEAN COMPOSITION
 
 zawar_mean <- as.data.frame(
-  matrix(colMeans(X_zawar_scaled), nrow = 1)
+  matrix(
+    colMeans(X_zawar_scaled),
+    nrow = 1
+  )
 )
 
 colnames(zawar_mean) <- colnames(X_train)
 
-############ Predict Deposit Type
+############ PREDICT DEPOSIT TYPE
 
-prob <- predict(rf_model, zawar_mean, type="prob")
+prob <- predict(
+  rf_model,
+  zawar_mean,
+  type = "prob"
+)
 
 print(prob)
 
-pred_class <- colnames(prob)[which.max(prob)]
+pred_class <- colnames(prob)[
+  which.max(prob[1, ])
+]
 
-cat("Predicted Deposit Type for Zawar (RF):", pred_class,"\n")
+cat(
+  "Predicted Deposit Type for Zawar (RF):",
+  pred_class,
+  "\n"
+)
 
-############ SHAP FORCE PLOTS – Zawar (Random Forest)
+############ SHAP FORCE PLOTS – ALL CLASSES
 
 deposit_types <- levels(y_train)
 
-for(i in seq_along(deposit_types)){
+# Background dataset
+X_background <- as.data.frame(X_train)
+
+for (i in seq_along(deposit_types)) {
   
-  pred_fun <- function(object,newdata){
+  class_label <- deposit_types[i]
+  
+  cat(
+    "\nComputing force plot for:",
+    class_label,
+    "\n"
+  )
+  
+  ############ CLASS-SPECIFIC PREDICTION FUNCTION
+  
+  pred_fun <- function(object, newdata) {
     
-    pred <- predict(object,newdata,type="prob")
+    pred <- predict(
+      object,
+      newdata = as.data.frame(newdata),
+      type = "prob"
+    )
     
-    pred[,i]
+    pred[, class_label]
   }
+  
+  ############ CALCULATE BASELINE
+  
+  baseline_value <- mean(
+    pred_fun(rf_model, X_background)
+  )
+  
+  cat(
+    "Baseline probability:",
+    baseline_value,
+    "\n"
+  )
+  
+  ############ CALCULATE SHAP VALUES
+  
+  set.seed(123)
   
   shap_force <- fastshap::explain(
     object = rf_model,
-    X = as.data.frame(X_train),
+    X = X_background,
     pred_wrapper = pred_fun,
     newdata = zawar_mean,
-    nsim = 50
+    nsim = 50,
+    adjust = TRUE
   )
   
-  shp_force <- shapviz(
+  ############ VERIFY SHAP VALUES
+  
+  if (any(!is.finite(shap_force))) {
+    stop(paste(
+      "Invalid SHAP values for:",
+      class_label
+    ))
+  }
+  
+  ############ CONVERT TO SHAPVIZ OBJECT
+  
+  shp_force <- shapviz::shapviz(
     shap_force,
-    X = zawar_mean
+    X = zawar_mean,
+    baseline = baseline_value
   )
+  
+  ############ FORCE PLOT
   
   p_force_rf <- sv_force(
     shp_force,
@@ -1321,20 +1489,28 @@ for(i in seq_along(deposit_types)){
     ggtitle(
       paste0(
         "SHAP Force Plot – Random Forest (",
-        deposit_types[i],
-        ")  f(x) = ",
-        round(prob[i],3)
+        class_label,
+        ")"
       )
     ) +
     
     theme(
-      plot.title = element_text(hjust = 0.5, face="bold")
+      plot.title = element_text(
+        hjust = 0.5,
+        face = "bold"
+      )
     )
   
   print(p_force_rf)
+  
+  cat(
+    "Predicted probability:",
+    round(prob[1, class_label], 4),
+    "\n"
+  )
 }
 
-############ Radar Plots for Model Performance  ############
+############ Radar Plots for Model Performance
 
 print(performance)
 
@@ -1373,4 +1549,3 @@ for(i in 1:nrow(performance)){
     title = performance$Model[i]
   )
 }
-
